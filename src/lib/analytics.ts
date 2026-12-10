@@ -8,7 +8,7 @@ type AnalyticsEvent =
   | {
       type: 'scrape_run';
       payload: {
-        source: 'scene' | 'vox' | 'rns';
+        source: 'scene' | 'rns';
         // null for rns: it's not modeled as a `branches` row/chain (see
         // scrape-rns/route.ts), so a single run has no branch to scope to.
         branch: string | null;
@@ -20,7 +20,7 @@ type AnalyticsEvent =
         // Only set for scene, which is now batched by offset (see
         // scrape-scene/route.ts) -- `listed` is the branch's FULL
         // listing count, `batchSize`/`offset` describe what this
-        // specific run actually covered. Absent for vox/rns (unbatched,
+        // specific run actually covered. Absent for rns (unbatched,
         // one run always covers everything).
         batchSize?: number;
         offset?: number;
@@ -36,9 +36,8 @@ type AnalyticsEvent =
         // poll is now batched by offset for the same reason scrape-scene
         // is (see poll/route.ts) -- batchSize/offset describe what this
         // specific run covered, not the full watched-pairs count. chain
-        // is set once batching is also split per chain (Scene vs VOX
-        // have very different per-pair costs); absent for an unfiltered
-        // call covering both.
+        // is 'scene' when the caller passed ?chain=scene. Older rows may
+        // still say 'vox' (removed December 2026) until retention prunes them.
         batchSize?: number;
         offset?: number;
         chain?: 'scene' | 'vox';

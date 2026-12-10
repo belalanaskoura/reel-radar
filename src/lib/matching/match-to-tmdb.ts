@@ -1,10 +1,9 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { normalizeTitle } from './normalize';
 import { titleSimilarity } from './title-similarity';
-import { searchMovies, getEgTheatricalReleaseDate, getMovieById, findByImdbId, type TmdbMovie } from '../tmdb';
+import { searchMovies, getEgTheatricalReleaseDate, findByImdbId, type TmdbMovie } from '../tmdb';
 import { getEgyptReleaseInfo, resolveDisplayReleaseDate } from './egypt-release-date';
 import { searchElCinema, fetchWorkDetails, sleep, REQUEST_DELAY_MS } from '../elcinema/fetcher';
-import { chainForBranch } from '../branches';
 import { mapWithConcurrency } from '../concurrency';
 import { logError } from '@/lib/logger';
 import { isRecentOrUpcoming } from './recency';
@@ -137,42 +136,6 @@ async function findTmdbMatchViaImdb(query: string): Promise<TmdbMovie | null> {
     // the whole match run over a secondary lookup.
     return null;
   }
-}
-
-// VOX's movie_branch_slugs.slug IS the elCinema work id (see
-// scrape-vox/route.ts). egypt_releases already maps elcinema_id -> tmdb_id
-// via the historical backfill or getEgyptReleaseInfo's live fallback --
-// an id-to-id lookup elCinema itself has already vetted, not a fuzzy title
-// guess. Checking this first avoids a real failure mode of text search:
-// elCinema's English-transliterated Arabic title for a VOX listing (e.g.
-// "El Gawahergy") and TMDB's own English title for the same film (e.g.
-// "The Jeweler") share no words, so a plain search can match a completely
-// different TMDB entry -- confirmed for real, producing two separate
-// `movies` rows (one from Scene/TMDB search, one from VOX) for what is
-// the same physical movie.
-async function findTmdbMatchViaElcinemaId(
-  supabase: SupabaseClient,
-  movieId: string,
-): Promise<TmdbMovie | null> {
-  const { data: slugRows } = await supabase
-    .from('movie_branch_slugs')
-    .select('branch_id, slug')
-    .eq('movie_id', movieId);
-
-  const voxSlug = (slugRows ?? []).find((r) => chainForBranch(r.branch_id) === 'vox');
-  if (!voxSlug) return null;
-
-  const elcinemaId = Number(voxSlug.slug);
-  if (!Number.isFinite(elcinemaId)) return null;
-
-  const { data: release } = await supabase
-    .from('egypt_releases')
-    .select('tmdb_id')
-    .eq('elcinema_id', elcinemaId)
-    .maybeSingle();
-
-  if (!release?.tmdb_id) return null;
-  return getMovieById(release.tmdb_id);
 }
 
 async function disambiguate(candidates: TmdbMovie[], query: string): Promise<TmdbMatch> {
@@ -310,10 +273,7 @@ export async function matchScenesToTmdb(
 
   return mapWithConcurrency(sceneMovies, MATCH_CONCURRENCY, async (movie): Promise<MatchResult> => {
     try {
-      const viaElcinemaId = await findTmdbMatchViaElcinemaId(supabase, movie.id);
-      const match: TmdbMatch = viaElcinemaId
-        ? { outcome: 'matched', movie: viaElcinemaId }
-        : await findTmdbMatch(movie.title);
+      const match: TmdbMatch = await findTmdbMatch(movie.title);
 
       if (match.outcome !== 'matched' || !match.movie) {
         await supabase
@@ -342,7 +302,7 @@ export async function matchScenesToTmdb(
   });
 }
 
-// Applies a resolved TMDB match to a Scene/VOX row: adopts it as the
+// Applies a resolved TMDB match to a Scene/RNS row: adopts it as the
 // canonical row if no other `movies` row already has this tmdb_id, or
 // merges its slugs/cache into the existing tmdb_id row otherwise. Shared
 // between the automated matchScenesToTmdb loop above and the admin

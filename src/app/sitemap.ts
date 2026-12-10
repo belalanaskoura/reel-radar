@@ -27,7 +27,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const [{ data: movies }, { data: branches }] = await Promise.all([
     supabase.from('movies').select('id').eq('match_status', 'matched'),
-    supabase.from('branches').select('id'),
+    supabase.from('branches').select('id').eq('chain', 'scene'),
   ]);
 
   const movieRoutes: MetadataRoute.Sitemap = (movies ?? []).map((m) => ({

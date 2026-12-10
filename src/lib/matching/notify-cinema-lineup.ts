@@ -13,7 +13,7 @@ import { logEvent } from '@/lib/analytics';
 // Both notify functions below fan out over every (follower, newly-added-or-
 // removed movie) pair -- a scrape/delist run touching several movies at a
 // well-followed cinema can mean hundreds of these. Called inline from
-// scrape-scene/scrape-scene-delist/scrape-vox, so a fully sequential fan-out
+// scrape-scene/scrape-scene-delist, so a fully sequential fan-out
 // here directly threatens those routes' own cron-job.org 30s timeout (which
 // scrape-scene has already hit once for an unrelated reason -- see its own
 // file comment). Same concurrency cap used elsewhere for this shape.

@@ -75,9 +75,8 @@
 ## About The Project
 
 ReelRadar is a watchlist app for Egypt cinemas: browse everything bookable
-now or coming soon across **Scene Cinemas** (Cairo Festival City, District 5)
-and **VOX Cinemas** (Mall of Egypt, City Center Alexandria, City Centre
-Almaza), watchlist a title before it's even listed, and get notified the
+now or coming soon at **Scene Cinemas** (Cairo Festival City, District 5),
+watchlist a title before it's even listed, and get notified the
 moment tickets go on sale — by email and/or browser push — with a link
 straight to booking. Prefer to track a whole cinema instead of a
 specific movie? Get notified whenever a movie joins or leaves a
@@ -135,15 +134,8 @@ title across any supported branch and get notified the moment it opens.
 - **Scene showtimes** are scraped directly from Scene's own site
   ([`src/lib/scene/fetcher.ts`](src/lib/scene/fetcher.ts)), grouped by
   format (Standard, Premiere, IMAX, etc.) per branch.
-- **VOX showtimes** come from elCinema instead of VOX's own site, which
-  sits behind bot protection that blocks direct scraping —
-  [`src/lib/elcinema/vox-showtimes.ts`](src/lib/elcinema/vox-showtimes.ts)
-  pulls real per-day format/time/price detail for all three VOX
-  branches. Booking links point at VOX's real per-branch showtime pages,
-  not just its homepage.
 - **Ticket prices** are shown per format on the showtime picker and seat
-  page. VOX prices come straight from elCinema (already scraped
-  alongside showtimes). Scene doesn't expose price anywhere in its own
+  page. Scene doesn't expose price anywhere in its own
   scraped data — it only surfaces after a seat is locked into a live
   booking session — so Scene prices are admin-maintained templates
   (per branch and format) instead, spot-checked periodically against a
@@ -272,7 +264,7 @@ OAuth client — no additional env vars in this repo.
 <!-- USAGE EXAMPLES -->
 ## Usage
 
-Sign up, browse what's bookable now or coming soon at a Scene or VOX
+Sign up, browse what's bookable now or coming soon at a Scene
 branch, and watchlist a title — you'll get an email and/or browser push
 the moment it becomes bookable, with a link straight to the cinema's
 booking page. Past alerts are kept on `/notifications-history`.
@@ -298,13 +290,12 @@ to be called on a real interval by an external scheduler (e.g.
 
 | Route | Purpose | Suggested interval |
 |---|---|---|
-| `POST /api/scrape-rns` | Scrapes rnscinemas.com's coming-soon page — this app's catalog-discovery source (which movies are coming to Egypt at all), creating/attaching a `movies` placeholder per listing for `/api/match-movies` to resolve against TMDB, same as Scene/VOX placeholders. **Already scheduled** via Vercel Cron (`vercel.json`, daily 04:00 UTC, `GET` with `Authorization: Bearer $CRON_SECRET`) — no external job needed | Daily (built in) |
+| `POST /api/scrape-rns` | Scrapes rnscinemas.com's coming-soon page — this app's catalog-discovery source (which movies are coming to Egypt at all), creating/attaching a `movies` placeholder per listing for `/api/match-movies` to resolve against TMDB, same as Scene placeholders. **Already scheduled** via Vercel Cron (`vercel.json`, daily 04:00 UTC, `GET` with `Authorization: Bearer $CRON_SECRET`) — no external job needed | Daily (built in) |
 | `POST /api/scrape-scene?branch=<id>` | Scrapes a Scene branch's listings and bookability, notifying cinema-trackers of any movie newly added to that branch. Only checks one `BATCH_SIZE=10` slice per call — leave `?offset=` unset and it self-advances through the whole branch via a persisted cursor, so a single job per branch is enough; don't add several staggered-offset jobs, they'd race the same cursor | Every 15–30 min per branch |
 | `POST /api/scrape-scene-delist` | Clears bookability for Scene movies no longer listed at all, notifying cinema-trackers of the removal | Every 15–30 min |
-| `POST /api/scrape-vox` | Scrapes VOX showtimes (via elCinema) for all 3 branches, including delisting movies whose run has ended and notifying cinema-trackers of both additions and removals | Daily (full-detail fetch, more expensive per run) |
 | `POST /api/scrape-formats` | Records which showtime formats (Standard, IMAX, etc.) are available per Scene branch, for `/cinemas` | Every 30 min |
 | `POST /api/match-movies?offset=<n>` | Matches new listings to TMDB entries, one batch (`BATCH_SIZE=30`) at a time — same offset-batching shape as `scrape-scene`, needed once the unmatched backlog got large enough to risk the scheduler's own timeout | After each scrape run, staggered offsets |
-| `POST /api/poll?chain=<scene\|vox>` | Checks bookability for watched (movie, branch) pairs and notifies, one chain's batch per call. Leave `?offset=` unset — it self-advances through every watched pair for that chain via a persisted cursor, same as `scrape-scene` | Every 15–30 min per chain |
+| `POST /api/poll?chain=scene` | Checks bookability for watched (movie, branch) pairs and notifies, one batch per call. Leave `?offset=` unset — it self-advances through every watched pair via a persisted cursor, same as `scrape-scene` | Every 15–30 min |
 | `POST /api/send-reminders` | Sends the daily "still on your radar" reminder (email + push) for movies a user was alerted about, still has on their radar, and that are still bookable. At most one per (user, movie) every 24h, only between 10:00 and 22:00 Cairo time; outside those hours it returns immediately | Every 30 min |
 | `POST /api/admin-digest` | Emails/pushes a data-quality summary to admins (missing posters, stuck matches, price drift) | Daily |
 | `POST /api/welcome-email` | Emails new signups a one-time welcome (feature pointers, plus push setup steps if they haven't turned it on yet) | Every 15–30 min |
@@ -330,9 +321,6 @@ backfills / corrections, not part of the regular scheduled-job loop:
   in missing posters from elCinema, then Scene Cinemas, for existing
   movies that have neither a TMDB nor (in the first script's case) an
   elCinema poster.
-- `backfill-vox-posters.ts` — the VOX-specific equivalent, for movies
-  discovered only via `scrape-vox` before it had its own poster
-  fallback.
 - `recheck-tmdb-release-dates.ts` — re-checks every already-matched
   movie's release date against the current elCinema/TMDB fallback chain,
   a superset of `backfill-movie-release-dates.ts` that also catches a
@@ -349,8 +337,6 @@ backfills / corrections, not part of the regular scheduled-job loop:
 <!-- ROADMAP -->
 ## Roadmap
 
-- [ ] Direct VOX scraping if a reliable way around its bot protection is
-      found (currently substituted via elCinema — see below)
 - [ ] Close the remaining Arabic-title matching gap where cinema and
       elCinema transliterations differ too much for a confident fuzzy
       match
@@ -361,11 +347,6 @@ backfills / corrections, not part of the regular scheduled-job loop:
 
 **Known limitations:**
 
-- **VOX isn't scraped directly**: VOX's own site sits behind bot
-  protection that blocks direct fetching and headless-browser scraping
-  alike. Showtimes instead come from elCinema, which has real per-branch
-  listings for all 3 VOX branches — a reliable substitute, not a
-  workaround with reduced accuracy.
 - **Arabic-title matching gap**: an elCinema/IMDb cross-reference closes
   most cases where TMDB's own English/Arabic search comes up empty, but
   a cinema's transliteration and elCinema's can still differ enough that
@@ -430,8 +411,8 @@ Belal Anas
 ## Acknowledgments
 
 * [TMDB](https://www.themoviedb.org/) — movie catalog, cast/crew, and release dates
-* [elCinema](https://elcinema.com) — Egypt release dates, posters, and VOX showtime data
-* [Scene Cinemas](https://scenecinemas.net) and [VOX Cinemas](https://voxcinemas.com/eg) — the cinemas this app tracks
+* [elCinema](https://elcinema.com) — Egypt release dates and posters
+* [Scene Cinemas](https://scenecinemas.net) — the cinemas this app tracks
 * [Resend](https://resend.com) — transactional email delivery
 * [Supabase](https://supabase.com) — Postgres, Auth, and Row Level Security
 * [Best-README-Template](https://github.com/othneildrew/Best-README-Template) — the README structure this file is based on

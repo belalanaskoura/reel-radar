@@ -5,7 +5,6 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { posterUrl } from '@/lib/tmdb-image';
 import { BRANCH_BASE_URLS, type BranchId } from '@/lib/scene/types';
-import { chainForBranch, voxBranchShowtimesUrl, type VoxBranchId } from '@/lib/branches';
 import { SearchIcon, TicketIcon, TrashIcon } from '@/components/icons';
 import { FilterDropdown, type StatusFilter } from '@/components/FilterDropdown';
 import { SortToggle, type SortDirection } from '@/components/SortToggle';
@@ -46,16 +45,13 @@ function matchesSearch(title: string, query: string): boolean {
 }
 
 // Single primary booking link for the card's main action button: the
-// first bookable branch's link, Scene or VOX. A movie bookable at
+// first bookable Scene branch's link. A movie bookable at
 // several branches still only gets one button here (the full branch-by-
 // branch breakdown is a tap away on the movie detail page) -- this card
 // is a scannable list, not the place to reproduce that detail.
 function primaryBookingUrl(movie: WatchedMovie): string | null {
   const bookableCache = movie.showtimes_cache.find((c) => c.bookable);
   if (!bookableCache) return null;
-  if (chainForBranch(bookableCache.branch_id) === 'vox') {
-    return voxBranchShowtimesUrl(bookableCache.branch_id as VoxBranchId);
-  }
   const slugRow = movie.movie_branch_slugs.find((s) => s.branch_id === bookableCache.branch_id);
   return slugRow ? sceneMovieUrl(bookableCache.branch_id, slugRow.slug) : null;
 }
@@ -86,7 +82,7 @@ export function WatchlistGrid({
   // this asks first rather than silently removing (unless the user has
   // already told it not to, via bookingClickAction). The link is never
   // followed directly on click; confirmDialog holds where it should go
-  // (and whether it opens in a new tab, for VOX/Scene's external
+  // (and whether it opens in a new tab, for Scene's external
   // booking links vs. the internal Showtimes-tab fallback) so either
   // dialog choice can still complete the navigation afterward.
   const [confirmDialog, setConfirmDialog] = useState<{

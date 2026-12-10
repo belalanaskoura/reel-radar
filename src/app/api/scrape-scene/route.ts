@@ -147,8 +147,7 @@ export async function POST(request: Request) {
             if (insertError) {
               // 23505 = unique violation on normalized_title: a concurrent
               // scrape run (scrape-scene's own staggered offset jobs, or
-              // scrape-vox picking up the same movie on a different chain)
-              // won the title-insert race first, same shape as the
+              // scrape-rns picking up the same movie) won the title-insert race first, same shape as the
               // slug-insert race below. Use its row instead of inserting a
               // duplicate -- see migration 0103's comment for the full
               // reasoning behind this constraint.

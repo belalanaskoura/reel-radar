@@ -17,13 +17,13 @@ import { logError } from '@/lib/logger';
 // no booking flow, no showtimes_cache -- this route only ever creates or
 // attaches `movies` placeholders and stamps a release date; TMDB matching
 // for the resulting placeholders is left entirely to the existing
-// /api/match-movies job, exactly as it already does for Scene/VOX
+// /api/match-movies job, exactly as it already does for Scene
 // placeholders (matchScenesToTmdb operates on any tmdb_id IS NULL row,
 // regardless of source).
 //
 // One request total (the coming-soon page has every listing, no
 // pagination -- confirmed for real, 25/25 titles present in one fetch),
-// so unlike scrape-scene/scrape-vox this needs no batching/offset/BATCH_SIZE
+// so unlike scrape-scene this needs no batching/offset/BATCH_SIZE
 // to stay under cron-job.org's 30s timeout.
 //
 // Scheduled daily by Vercel Cron (vercel.json's `crons`), which calls GET
@@ -88,9 +88,9 @@ async function runScrape() {
         currentPosterPath = movieRow?.poster_path ?? null;
       } else {
         // A new RNS slug doesn't mean a new movie -- it may already exist
-        // as a Scene/VOX placeholder or a TMDB-matched row, same
+        // as a Scene placeholder or a TMDB-matched row, same
         // title-first check every other scraper does before creating a
-        // placeholder (see scrape-scene/scrape-vox's own comments on this).
+        // placeholder (see scrape-scene's own comments on this).
         isNewAttachment = true;
         const existingByTitle = await findExistingMovieByTitle(supabase, listing.title);
 
@@ -128,7 +128,7 @@ async function runScrape() {
           // created (safe to delete if the slug-insert race below is lost)
           // versus an existing row found via the title-race recovery path
           // (never delete another row's real movie) -- same shape as
-          // scrape-scene/scrape-vox's own race handling.
+          // scrape-scene's own race handling.
           let ownsFreshPlaceholder: boolean;
 
           if (insertError) {

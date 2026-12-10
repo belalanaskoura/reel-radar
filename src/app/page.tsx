@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/server';
 import { posterUrl } from '@/lib/tmdb-image';
 import { logPageView } from '@/lib/analytics';
 import { hidePosterlessMovies } from '@/lib/movie-visibility';
+import { isSceneBranch } from '@/lib/branches';
 
 export default async function LandingPage() {
   const supabase = await createClient();
@@ -20,13 +21,16 @@ export default async function LandingPage() {
   // then fill with upcoming — gives a live "what's on right now" feel.
   const { data: movies } = await supabase
     .from('movies')
-    .select('id, title, release_date, poster_path, showtimes_cache(bookable, raw_showtimes)')
+    .select('id, title, release_date, poster_path, showtimes_cache(branch_id, bookable, raw_showtimes)')
     .eq('match_status', 'matched')
     .order('release_date', { ascending: true, nullsFirst: false })
     .limit(20);
 
   const hidePosterless = hidePosterlessMovies();
-  const withPosters = (movies ?? []).filter((m) => !hidePosterless || m.poster_path);
+  const withPosters = (movies ?? [])
+    .filter((m) => !hidePosterless || m.poster_path)
+    // Scene-only: ignore showtime rows for a removed chain (VOX).
+    .map((m) => ({ ...m, showtimes_cache: (m.showtimes_cache ?? []).filter((s) => isSceneBranch(s.branch_id)) }));
 
   // Sort: bookable (most days) → coming soon
   const sorted = withPosters.sort((a, b) => {

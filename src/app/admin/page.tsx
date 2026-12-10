@@ -21,18 +21,8 @@ const RECENT_ERROR_DISPLAY_LIMIT = 20;
 // flagging -- the external scheduler runs poll every 15-30 min, so 90 min
 // gives real slack for a slow run without staying silent through a
 // genuine outage (the kind that produced the ~16.5-hour stale-cache gap
-// this dashboard exists to catch next time). VOX branches are scraped
-// once daily, not on Scene's ~30 min cadence (see scrape-vox's own file
-// comment on why -- elCinema has no cheap bookability-only check, so
-// it's a full-detail fetch every run, too expensive to run as often as
-// Scene) -- flagging them stale on the same 1.5h threshold as Scene
-// would mark every VOX branch stale for most of every day, which isn't
-// a real problem, just noise from applying the wrong cadence.
-const STALE_THRESHOLD_HOURS: Record<'scene' | 'vox', number> = {
-  scene: 1.5,
-  vox: 24,
-};
-const WIDEST_STALE_THRESHOLD_HOURS = Math.max(...Object.values(STALE_THRESHOLD_HOURS));
+// this dashboard exists to catch next time).
+const STALE_THRESHOLD_HOURS = 1.5;
 
 // A run that's silently missing entirely -- not one that logged a
 // failure, but one cron-job.org's own 30s timeout killed before the
@@ -53,10 +43,7 @@ type EventRow = { event_type: string; occurred_at: string; payload: Record<strin
 export default async function AdminOverviewPage() {
   const supabase = createServiceRoleClient();
   const now = new Date();
-  // Widest threshold in the query itself (VOX's 24h), then each row is
-  // checked against its own chain's real threshold below -- a single
-  // fixed cutoff can't apply two different thresholds by chain.
-  const staleCutoff = new Date(now.getTime() - WIDEST_STALE_THRESHOLD_HOURS * 60 * 60 * 1000).toISOString();
+  const staleCutoff = new Date(now.getTime() - STALE_THRESHOLD_HOURS * 60 * 60 * 1000).toISOString();
   const sevenDaysAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
   const oneDayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();
   const thirtyDaysAgo = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
@@ -74,15 +61,12 @@ export default async function AdminOverviewPage() {
     { data: sceneBranches },
     { data: recentScrapeAndDelistEvents },
   ] = await Promise.all([
-    // No DB-side .limit() here: the query window is widened to the
-    // largest per-chain threshold (VOX's 24h), so a hard limit here
-    // could fill up on rows that are stale-for-Scene's-threshold but
-    // not actually stale yet, crowding out real staleness elsewhere.
-    // Filtered down to each row's real chain-specific threshold and
-    // capped for display after the query, below.
+    // No DB-side .limit() here: every stale row is needed to build the
+    // per-branch re-scrape buttons below; the list itself is capped for
+    // display after the query.
     supabase
       .from('showtimes_cache')
-      .select('movie_id, branch_id, last_checked_at, movies(title), branches(name, chain)')
+      .select('movie_id, branch_id, last_checked_at, movies(title), branches(name)')
       .lt('last_checked_at', staleCutoff)
       .order('last_checked_at', { ascending: true }),
     supabase
@@ -154,18 +138,11 @@ export default async function AdminOverviewPage() {
     .order('occurred_at', { ascending: false })
     .limit(RECENT_ERROR_DISPLAY_LIMIT);
 
-  // Each row checked against its own chain's real threshold (the query
-  // above only narrowed to the widest one). actuallyStaleRows is the
-  // full filtered set (used for the re-scrape buttons below, so every
-  // genuinely stale branch gets one, not just whichever made the
+  // actuallyStaleRows is the full set (used for the re-scrape buttons
+  // below, so every stale branch gets one, not just whichever made the
   // display cap); staleRowsToShow caps it to 10 for the list, oldest
-  // (most stale) first, the same cap the old DB-side .limit() gave.
-  const actuallyStaleRows = (staleRows ?? []).filter((row) => {
-    const branch = row.branches as unknown as { chain: string } | null;
-    const chain = branch?.chain === 'vox' ? 'vox' : 'scene';
-    const cutoff = now.getTime() - STALE_THRESHOLD_HOURS[chain] * 60 * 60 * 1000;
-    return new Date(row.last_checked_at).getTime() < cutoff;
-  });
+  // (most stale) first.
+  const actuallyStaleRows = staleRows ?? [];
   const staleRowsToShow = actuallyStaleRows.slice(0, 10);
 
   const deliveryStats = (['email', 'push'] as const).map((channel) => {
@@ -180,6 +157,9 @@ export default async function AdminOverviewPage() {
   // a full history.
   const latestByKey = new Map<string, EventRow>();
   for (const row of (recentRunEvents ?? []) as EventRow[]) {
+    // VOX was removed in December 2026; its old scrape_run rows stay in
+    // analytics_events until retention prunes them, so skip them here.
+    if (row.event_type === 'scrape_run' && row.payload.source === 'vox') continue;
     const key =
       row.event_type === 'scrape_run'
         ? `scrape_run:${row.payload.source}:${row.payload.branch}`
@@ -209,9 +189,9 @@ export default async function AdminOverviewPage() {
 
   // Distinct stale branches, so the fix-it row offers one button per
   // affected branch rather than one per stale movie row.
-  const staleBranches = new Map<string, { name: string; chain: string }>();
+  const staleBranches = new Map<string, { name: string }>();
   for (const row of actuallyStaleRows) {
-    const branch = row.branches as unknown as { name: string; chain: string } | null;
+    const branch = row.branches as unknown as { name: string } | null;
     if (branch) staleBranches.set(row.branch_id, branch);
   }
 
@@ -236,7 +216,7 @@ export default async function AdminOverviewPage() {
               ? `${actuallyStaleRows.length} stale ${actuallyStaleRows.length === 1 ? 'row' : 'rows'}`
               : 'All caches fresh'
           }
-          description={`Not re-checked in over ${STALE_THRESHOLD_HOURS.scene}h (Scene) or ${STALE_THRESHOLD_HOURS.vox}h (VOX)`}
+          description={`Not re-checked in over ${STALE_THRESHOLD_HOURS}h`}
         >
           {staleBranches.size > 0 && (
             <div className="flex flex-wrap gap-2">
@@ -244,7 +224,7 @@ export default async function AdminOverviewPage() {
                 <RunAllJobsButton
                   targets={[...staleBranches.entries()].map(
                     ([branchId, branch]): JobTarget => ({
-                      job: branch.chain === 'vox' ? 'scrape-vox' : 'scrape-scene',
+                      job: 'scrape-scene',
                       branch: branchId,
                       label: branch.name,
                     }),
@@ -257,7 +237,7 @@ export default async function AdminOverviewPage() {
               {[...staleBranches.entries()].map(([branchId, branch]) => (
                 <RunJobButton
                   key={branchId}
-                  job={branch.chain === 'vox' ? 'scrape-vox' : 'scrape-scene'}
+                  job="scrape-scene"
                   branch={branchId}
                   size="sm"
                   label={`Re-scrape ${branch.name}`}
@@ -446,12 +426,12 @@ function RunStatusRow({ row, now }: { row: EventRow; now: Date }) {
           : 'Match';
 
   const runJobProps: {
-    job: 'scrape-scene' | 'scrape-scene-delist' | 'scrape-vox' | 'poll' | 'match-movies';
+    job: 'scrape-scene' | 'scrape-scene-delist' | 'poll' | 'match-movies';
     branch?: string;
   } | null =
     row.event_type === 'scrape_run'
       ? {
-          job: row.payload.source === 'vox' ? 'scrape-vox' : 'scrape-scene',
+          job: 'scrape-scene',
           branch: row.payload.branch as string,
         }
       : row.event_type === 'scrape_delist_run'

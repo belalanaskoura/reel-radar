@@ -90,9 +90,8 @@ export function ShowtimePicker({
               {groupByFormat(showtimes).map(([format, group]) => {
                 // Price is a property of the format/hall, not the
                 // individual showtime -- shown once next to the format
-                // label rather than repeated on every time pill (see
-                // VoxShowtimePicker, which had the same crowding problem
-                // when price was stacked inside each button).
+                // label rather than repeated on every time pill (stacking
+                // it inside each button crowded them).
                 const templateRow = findTemplateRowForFormat(priceTemplate, branchId as BranchId, format);
                 return (
                   <div key={format} className="flex flex-col gap-2">

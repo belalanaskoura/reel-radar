@@ -4,7 +4,7 @@ import { unstable_cache } from 'next/cache';
 import { createClient } from '@/lib/supabase/server';
 import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { MapPinIcon, ArrowRightIcon } from '@/components/icons';
-import { sortBranchesForDisplay, type VoxDayDetail } from '@/lib/branches';
+import { sortBranchesForDisplay } from '@/lib/branches';
 import { CinemaFollowButton } from '@/components/CinemaFollowButton';
 
 // Branches and bookable counts are identical for every viewer -- unlike
@@ -36,11 +36,12 @@ const getCachedCinemas = unstable_cache(
     const [{ data: branches }, { data: bookableRows }] = await Promise.all([
       supabase
         .from('branches')
-        .select('id, name, base_url, address, formats, chain, logo_url')
+        .select('id, name, base_url, address, formats, logo_url')
+        .eq('chain', 'scene')
         .order('id', { ascending: true }),
       supabase
         .from('showtimes_cache')
-        .select('branch_id, raw_showtimes, movies(match_status)')
+        .select('branch_id, movies(match_status)')
         .eq('bookable', true),
     ]);
     return { branches: branches ?? [], bookableRows: bookableRows ?? [] };
@@ -66,33 +67,13 @@ export default async function CinemasPage() {
   const followedBranchIds = new Set((followedRows.data ?? []).map((r) => r.branch_id as string));
 
   const bookableCountByBranch = new Map<string, number>();
-  // Scene's format tags come from branches.formats, populated by the
-  // dedicated scrape-formats cron job -- but that job only ever calls
-  // Scene's own fetchDayShowtimes, so VOX branches always had formats: [].
-  // VOX's real per-format detail already lives in showtimes_cache.raw_showtimes
-  // (scrape-vox's VoxDayDetail shape, see src/lib/branches.ts), so derive
-  // VOX's tags from there at read time instead of scraping anything new.
-  const voxFormatsByBranch = new Map<string, Set<string>>();
   for (const row of bookableRows ?? []) {
     const matchStatus = (row.movies as unknown as { match_status: string } | null)?.match_status;
     if (!['matched', 'unmatched', 'ambiguous'].includes(matchStatus ?? '')) continue;
     bookableCountByBranch.set(row.branch_id, (bookableCountByBranch.get(row.branch_id) ?? 0) + 1);
-
-    if (Array.isArray(row.raw_showtimes)) {
-      const days = row.raw_showtimes as unknown as VoxDayDetail[];
-      const set = voxFormatsByBranch.get(row.branch_id) ?? new Set<string>();
-      for (const day of days) {
-        for (const f of day.formats ?? []) set.add(f.format);
-      }
-      if (set.size > 0) voxFormatsByBranch.set(row.branch_id, set);
-    }
   }
 
-  const orderedBranches = sortBranchesForDisplay(branches ?? []).map((branch) => {
-    const voxFormats = voxFormatsByBranch.get(branch.id);
-    if (!voxFormats) return branch;
-    return { ...branch, formats: [...voxFormats].sort() };
-  });
+  const orderedBranches = sortBranchesForDisplay(branches ?? []);
 
   return (
     <main className="relative overflow-x-hidden">
@@ -132,7 +113,7 @@ export default async function CinemasPage() {
                 {branch.logo_url ? (
                   <Image
                     src={branch.logo_url}
-                    alt={branch.chain === 'vox' ? 'VOX Cinemas' : 'Scene Cinemas'}
+                    alt="Scene Cinemas"
                     fill
                     sizes="(max-width: 640px) 100vw, 256px"
                     className="object-contain p-6 sm:p-8"
@@ -143,7 +124,7 @@ export default async function CinemasPage() {
                       className="font-display text-lg tracking-widest uppercase"
                       style={{ color: 'var(--ink-dim)' }}
                     >
-                      {branch.chain === 'vox' ? 'VOX Cinemas' : 'Scene Cinemas'}
+                      Scene Cinemas
                     </span>
                   </div>
                 )}

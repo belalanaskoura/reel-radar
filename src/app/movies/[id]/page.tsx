@@ -13,13 +13,12 @@ import {
 import { fetchOmdbRatings } from '@/lib/omdb';
 import { posterUrl, backdropUrl, profileUrl } from '@/lib/tmdb-image';
 import { BRANCH_BASE_URLS, type BranchId } from '@/lib/scene/types';
-import { filterFutureDates, filterFutureIsoDates, filterPastVoxShowtimes } from '@/lib/scene/dates';
-import { chainForBranch, voxBranchShowtimesUrl, type VoxBranchId, type VoxDayDetail } from '@/lib/branches';
+import { filterFutureDates } from '@/lib/scene/dates';
+import { isSceneBranch } from '@/lib/branches';
 import { getFallbackCredits, type CreditsCastMember } from '@/lib/matching/credits';
 import { getScenePriceTemplate } from '@/lib/scene/price-template';
 import { WatchlistButton } from '@/components/WatchlistButton';
 import { ShowtimePicker } from '@/components/ShowtimePicker';
-import { VoxShowtimePicker } from '@/components/VoxShowtimePicker';
 import { MovieDetailTabs } from '@/components/MovieDetailTabs';
 import { logPageView } from '@/lib/analytics';
 
@@ -118,24 +117,26 @@ export default async function MovieDetailPage({
   ]);
 
   if (!movieRow) notFound();
-  const movie = movieRow as unknown as MovieRow;
+  const rawMovie = movieRow as unknown as MovieRow;
+  // Scene-only: rows for a removed chain (VOX) are dropped here so they
+  // never render, even before the cleanup migration has run.
+  const movie: MovieRow = {
+    ...rawMovie,
+    movie_branch_slugs: rawMovie.movie_branch_slugs.filter((s) => isSceneBranch(s.branch_id)),
+    showtimes_cache: rawMovie.showtimes_cache.filter((c) => isSceneBranch(c.branch_id)),
+  };
 
   logPageView(`/movies/${id}`, { movie_id: id });
 
   let isWatchlisted = false;
-  let watchlistBookingClickAction: 'ask' | 'always_remove' | 'always_keep' = 'ask';
   if (user) {
-    const [{ data: watchlistRow }, { data: profile }] = await Promise.all([
-      supabase
-        .from('watchlist')
-        .select('movie_id')
-        .eq('user_id', user.id)
-        .eq('movie_id', movie.id)
-        .maybeSingle(),
-      supabase.from('profiles').select('watchlist_booking_click_action').eq('id', user.id).single(),
-    ]);
+    const { data: watchlistRow } = await supabase
+      .from('watchlist')
+      .select('movie_id')
+      .eq('user_id', user.id)
+      .eq('movie_id', movie.id)
+      .maybeSingle();
     isWatchlisted = !!watchlistRow;
-    watchlistBookingClickAction = profile?.watchlist_booking_click_action ?? 'ask';
   }
 
   const [details, tmdbCredits, movieImdbId, reviews] = movie.tmdb_id
@@ -275,33 +276,8 @@ export default async function MovieDetailPage({
               (s) => s.branch_id === cache.branch_id,
             );
             const branchName = cache.branches?.name ?? cache.branch_id;
-            const isVox = chainForBranch(cache.branch_id) === 'vox';
-            const futureDates =
-              !isVox && Array.isArray(cache.raw_showtimes)
-                ? filterFutureDates(cache.raw_showtimes as string[])
-                : [];
-            // VOX rows store real per-day showtime detail (see
-            // scrape-vox), not a plain date array like Scene -- filter to
-            // future days and keep only the matching detail objects. Then,
-            // for today specifically, drop individual showtimes that have
-            // already passed (scrape-vox only refreshes once a day, so a
-            // morning showing otherwise stays listed all evening) -- not
-            // a sold-out signal, elCinema exposes none, just "this time
-            // already happened." A format with nothing left after that
-            // drops out entirely rather than rendering an empty section.
-            const voxDays: VoxDayDetail[] = isVox && Array.isArray(cache.raw_showtimes)
-              ? filterFutureIsoDates(
-                  (cache.raw_showtimes as VoxDayDetail[]).map((d) => d.date),
-                )
-                  .map((date) => (cache.raw_showtimes as VoxDayDetail[]).find((d) => d.date === date))
-                  .filter((d): d is VoxDayDetail => !!d)
-                  .map((day) => ({
-                    ...day,
-                    formats: day.formats
-                      .map((f) => ({ ...f, showtimes: filterPastVoxShowtimes(day.date, f.showtimes) }))
-                      .filter((f) => f.showtimes.length > 0),
-                  }))
-                  .filter((day) => day.formats.length > 0)
+            const futureDates = Array.isArray(cache.raw_showtimes)
+              ? filterFutureDates(cache.raw_showtimes as string[])
               : [];
             return (
               <li
@@ -313,28 +289,7 @@ export default async function MovieDetailPage({
                   {branchName}
                 </p>
                 {cache.bookable ? (
-                  isVox ? (
-                    voxDays.length > 0 ? (
-                      <VoxShowtimePicker
-                        days={voxDays}
-                        branchShowtimesUrl={voxBranchShowtimesUrl(cache.branch_id as VoxBranchId)}
-                        movieId={movie.id}
-                        movieTitle={movie.title}
-                        isWatchlisted={isWatchlisted}
-                        initialBookingClickAction={watchlistBookingClickAction}
-                      />
-                    ) : (
-                      <a
-                        href={voxBranchShowtimesUrl(cache.branch_id as VoxBranchId)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-block rounded-sm px-3 py-1.5 text-xs font-medium transition-opacity hover:opacity-90"
-                        style={{ background: 'var(--accent)', color: 'var(--accent-ink)' }}
-                      >
-                        View on VOX Cinemas&rsquo; site &rarr;
-                      </a>
-                    )
-                  ) : slugRow && futureDates.length > 0 ? (
+                  slugRow && futureDates.length > 0 ? (
                     <>
                       <p className="mb-2 text-xs" style={{ color: 'var(--ok-ink)' }}>
                         Bookable, pick a day

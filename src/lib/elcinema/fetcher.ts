@@ -4,10 +4,9 @@ const BASE_URL = 'https://elcinema.com';
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) Chrome/120.0 Safari/537.36';
-// Lowered from 15s: poll batches VOX pairs in small groups sized so a
-// full-timeout worst case still fits well under cron-job.org's 30s job
-// ceiling (see /api/poll's BATCH_SIZE comment) -- a stuck request eating
-// a third of that budget by itself defeated the point of a small batch.
+// Lowered from 15s so a stuck elCinema request (release-date and
+// matching lookups) can't eat most of a job's 30s cron-job.org budget
+// on its own.
 const REQUEST_TIMEOUT_MS = 8_000;
 
 // elCinema's robots.txt allows all crawlers (`User-agent: * / Allow: /`),

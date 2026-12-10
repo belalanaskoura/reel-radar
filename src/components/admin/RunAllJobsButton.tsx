@@ -31,10 +31,10 @@ export function RunAllJobsButton({
     setResults(null);
     startTransition(async () => {
       const outcomes: { label: string; ok: boolean; message: string }[] = [];
-      // Sequential, not Promise.all: these jobs (scrape-scene/scrape-vox)
+      // Sequential, not Promise.all: these jobs (scrape-scene)
       // already rate-limit their own outbound requests per branch, but
       // running several branches concurrently would still multiply the
-      // load on Scene/elCinema's servers at once -- one at a time keeps
+      // load on Scene's servers at once -- one at a time keeps
       // this button's behavior no more aggressive than clicking each
       // branch's own button in turn.
       for (const target of targets) {

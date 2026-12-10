@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   // playwright-core needs its non-JS asset files (browsers.json, etc.) at
   // runtime, but Next's automatic file tracing doesn't pick them up for
-  // this route in production -- confirmed during the earlier VOX Chromium
+  // this route in production -- confirmed during earlier Chromium
   // work ("Cannot find module '/var/task/node_modules/playwright-core/
   // browsers.json'" despite a clean local build). Force the whole package
   // directory into this route's trace.
@@ -57,32 +57,18 @@ const nextConfig: NextConfig = {
     // Next 16 defaults local image paths to allowing only an empty query
     // string, which blocks our own same-origin poster proxy
     // (/api/scene-poster?src=...) below -- explicit opt-in needed per path.
-    // SceneCinemasLogo.jpg/Vox_Cinemas_Logo.svg are Scene Cinemas' and VOX
-    // Cinemas' own trademarks, not ReelRadar's -- displayed under
-    // nominative fair use (identifying a real third party whose public
+    // SceneCinemasLogo.jpg is Scene Cinemas' own trademark, not
+    // ReelRadar's -- displayed under nominative fair use (identifying a real third party whose public
     // listings this app tracks, not implying sponsorship/affiliation; see
     // the explicit non-affiliation disclaimer in src/app/terms/page.tsx),
     // the same basis any site referencing a brand it isn't officially
     // partnered with relies on. Not license-cleared/permission-granted
-    // assets -- if either chain ever objects, swap for plain text/a
+    // assets -- if the chain ever objects, swap for plain text/a
     // generic icon instead of pushing this further.
     localPatterns: [
       { pathname: '/api/scene-poster' },
       { pathname: '/SceneCinemasLogo.jpg' },
-      { pathname: '/Vox_Cinemas_Logo.svg' },
     ],
-    // The VOX logo is an SVG -- Next.js blocks SVGs through next/image by
-    // default (they can embed scripts), so this needs an explicit opt-in.
-    // Only ever used for our own local logo assets under public/, never a
-    // remote/user-supplied source, so the usual SVG-XSS concern doesn't
-    // apply here. Still a global switch across the whole image pipeline
-    // though (every remotePattern below too), so it's paired with the two
-    // mitigations Next's own docs recommend for this flag: force download
-    // instead of inline render, and a CSP scoped to just the optimizer's
-    // image responses (separate from the app-wide CSP in proxy.ts).
-    dangerouslyAllowSVG: true,
-    contentDispositionType: 'attachment',
-    contentSecurityPolicy: "default-src 'self'; script-src 'none'; sandbox;",
     remotePatterns: [
       {
         protocol: 'https',

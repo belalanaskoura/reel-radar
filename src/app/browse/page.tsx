@@ -4,7 +4,7 @@ import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { BrowseGrid } from '@/components/BrowseGrid';
 import { PushBanner } from '@/components/PushBanner';
 import type { MovieCardData } from '@/components/MovieCard';
-import { sortBranchesForDisplay } from '@/lib/branches';
+import { isSceneBranch, sortBranchesForDisplay } from '@/lib/branches';
 import { logPageView } from '@/lib/analytics';
 import { hidePosterlessMovies } from '@/lib/movie-visibility';
 import { hasEmbeddedRow } from '@/lib/matching/has-embedded-row';
@@ -44,9 +44,16 @@ const getCachedCatalog = unstable_cache(
         .in('match_status', ['matched', 'unmatched', 'ambiguous'])
         .order('release_date', { ascending: true, nullsFirst: false })
         .limit(BROWSE_FETCH_LIMIT),
-      supabase.from('branches').select('id, name').order('id', { ascending: true }),
+      supabase.from('branches').select('id, name').eq('chain', 'scene').order('id', { ascending: true }),
     ]);
-    return { movies: movies ?? [], totalBrowsableCount: totalBrowsableCount ?? 0, branches: branches ?? [] };
+    // Scene-only: showtime rows for a removed chain (VOX) are dropped so
+    // they can't make a movie look bookable, even before the cleanup
+    // migration has run.
+    const sceneMovies = (movies ?? []).map((m) => ({
+      ...m,
+      showtimes_cache: (m.showtimes_cache ?? []).filter((s) => isSceneBranch(s.branch_id)),
+    }));
+    return { movies: sceneMovies, totalBrowsableCount: totalBrowsableCount ?? 0, branches: branches ?? [] };
   },
   ['browse-catalog'],
   { revalidate: 60 },

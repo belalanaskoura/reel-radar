@@ -66,8 +66,8 @@ export async function POST(request: Request) {
 
       // One bad movie's fetch (a timeout, a malformed page) shouldn't lose
       // the formats already collected from every movie checked before it
-      // in this branch's loop -- same per-item isolation scrape-scene and
-      // scrape-vox already use for their own per-movie work.
+      // in this branch's loop -- same per-item isolation scrape-scene
+      // already uses for its own per-movie work.
       for (const row of bookableRows ?? []) {
         const dates = Array.isArray(row.raw_showtimes) ? (row.raw_showtimes as string[]) : [];
         const firstDate = dates[0];
