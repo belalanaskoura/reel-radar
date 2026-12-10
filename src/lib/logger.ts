@@ -20,7 +20,6 @@ type ErrorSource =
   | 'match-movies'
   | 'scrape-scene'
   | 'scrape-scene-delist'
-  | 'scrape-vox'
   | 'scrape-rns'
   | 'scrape-formats'
   | 'showtime-fetch'

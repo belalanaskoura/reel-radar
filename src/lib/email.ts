@@ -301,7 +301,7 @@ export async function notifyWelcomeByEmail(
   `;
 
   const featuresHtml = `
-    ${featureRow(`${siteUrl}/browse`, "Browse what's playing", 'Everything bookable now or coming soon at Scene and VOX, across every branch.')}
+    ${featureRow(`${siteUrl}/browse`, "Browse what's playing", 'Everything bookable now or coming soon at Scene Cinemas, across every branch.')}
     ${featureRow(`${siteUrl}/watchlist`, 'Start a watchlist', "Add a title before it's even listed and I'll watch it for you.")}
     ${featureRow(`${siteUrl}/cinemas`, 'Track a cinema', "Get alerts when a movie joins or leaves a branch's lineup, not just your watchlist.")}
     ${featureRow(`${siteUrl}/account/edit`, 'Set your name and photo', "Add a display name and a profile picture so the app feels like yours.")}

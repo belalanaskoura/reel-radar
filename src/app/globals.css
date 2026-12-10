@@ -221,7 +221,7 @@ body {
   box-shadow: 0 0 0 1px var(--accent);
 }
 
-/* Showtime picker time button (ShowtimePicker, VoxShowtimePicker) --
+/* Showtime picker time button (ShowtimePicker) --
    quiet outlined default rather than every single time slot rendering as
    a solid filled accent block (the original design: every button
    screaming "primary" at once read as flat, undifferentiated noise, no
@@ -301,7 +301,7 @@ body {
   }
 }
 
-/* ShowtimePicker/VoxShowtimePicker's day-detail panel -- was a bare
+/* ShowtimePicker's day-detail panel -- was a bare
    `{selectedDate && (...)}` conditional with zero enter transition,
    popping in/out instantly (emil-design-eng: "elements appearing or
    disappearing without transition feel broken"). @starting-style over a

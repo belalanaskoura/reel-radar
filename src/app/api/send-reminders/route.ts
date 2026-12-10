@@ -4,7 +4,6 @@ import { createServiceRoleClient } from '@/lib/supabase/service-role';
 import { notifyShowtimeReminderByEmail } from '@/lib/email';
 import { notifyShowtimeReminderPush } from '@/lib/push';
 import { BRANCH_BASE_URLS, type BranchId as SceneBranchId } from '@/lib/scene/types';
-import { chainForBranch, voxBranchShowtimesUrl, type VoxBranchId } from '@/lib/branches';
 import { mapWithConcurrency } from '@/lib/concurrency';
 import { logEvent } from '@/lib/analytics';
 import { logError } from '@/lib/logger';
@@ -146,12 +145,8 @@ export async function POST(request: Request) {
     const nameByBranch = new Map((branches ?? []).map((b) => [b.id as string, b.name as string]));
     const slugByPair = new Map((slugRows ?? []).map((r) => [`${r.movie_id}:${r.branch_id}`, r.slug as string]));
 
-    // Same links /api/poll sends: Scene's per-movie page on that branch,
-    // VOX's per-branch showtimes page (VOX has no per-movie link).
+    // Same links /api/poll sends: Scene's per-movie page on that branch.
     function bookingUrlFor(movieId: string, branchId: string): string | null {
-      if (chainForBranch(branchId) === 'vox') {
-        return voxBranchShowtimesUrl(branchId as VoxBranchId);
-      }
       const slug = slugByPair.get(`${movieId}:${branchId}`);
       const base = BRANCH_BASE_URLS[branchId as SceneBranchId];
       if (!slug || !base) return null;

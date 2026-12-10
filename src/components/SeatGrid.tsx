@@ -35,10 +35,7 @@ export function SeatGrid({
   // The specific Scene branch this showtime belongs to (e.g. "Cairo
   // Festival City"), not a hardcoded chain name -- more branches may be
   // added later, and the leave-confirmation dialog below should always
-  // name the real one the user is actually headed to. VOX has no seat-
-  // level booking flow (its own showtime picker links straight to VOX's
-  // general showtimes page, never a seat grid), so SeatGrid itself stays
-  // Scene-only regardless of how many Scene branches exist.
+  // name the real one the user is actually headed to.
   branchName: string;
 }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());

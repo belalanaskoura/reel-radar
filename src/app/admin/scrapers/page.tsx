@@ -27,7 +27,7 @@ export default async function AdminScrapersPage() {
 
   const [{ data: branches }, { data: scrapeEvents }, { data: pollEvents }, { data: delistEvents }] =
     await Promise.all([
-      supabase.from('branches').select('id, name').order('id', { ascending: true }),
+      supabase.from('branches').select('id, name').eq('chain', 'scene').order('id', { ascending: true }),
       supabase
         .from('analytics_events')
         .select('occurred_at, payload')

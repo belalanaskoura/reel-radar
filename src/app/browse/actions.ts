@@ -2,6 +2,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import type { MovieCardData } from '@/components/MovieCard';
+import { isSceneBranch } from '@/lib/branches';
 
 // Word-start matching, kept byte-identical to BrowseGrid.tsx's own
 // matchesSearch -- the two must never drift, since this is only ever
@@ -51,7 +52,7 @@ export async function getFullCatalogSearchResults(query: string): Promise<MovieC
       release_date: m.release_date,
       release_date_confirmed_eg: m.release_date_confirmed_eg,
       poster_path: m.poster_path,
-      branches: (m.showtimes_cache ?? []).map((s) => ({
+      branches: (m.showtimes_cache ?? []).filter((s) => isSceneBranch(s.branch_id)).map((s) => ({
         branch_id: s.branch_id,
         branch_name: (s.branches as unknown as { name: string } | null)?.name ?? '',
         bookable: s.bookable,

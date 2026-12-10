@@ -7,6 +7,7 @@ import { WatchlistGrid, type WatchedMovie } from '@/components/WatchlistGrid';
 import { CinemaFollowButton } from '@/components/CinemaFollowButton';
 import { CollapsibleSection } from '@/components/CollapsibleSection';
 import { logPageView } from '@/lib/analytics';
+import { isSceneBranch } from '@/lib/branches';
 
 export default async function WatchlistPage() {
   const supabase = await createClient();
@@ -35,11 +36,17 @@ export default async function WatchlistPage() {
 
   const watchedMovies = (watchlistRows ?? [])
     .map((row) => row.movies as unknown as WatchedMovie | null)
-    .filter((m): m is WatchedMovie => m !== null);
+    .filter((m): m is WatchedMovie => m !== null)
+    // Scene-only: drop rows for a removed chain (VOX) before rendering.
+    .map((m) => ({
+      ...m,
+      movie_branch_slugs: m.movie_branch_slugs.filter((s) => isSceneBranch(s.branch_id)),
+      showtimes_cache: m.showtimes_cache.filter((c) => isSceneBranch(c.branch_id)),
+    }));
 
   const followedCinemas = (followRows ?? [])
     .map((row) => row.branches as unknown as { id: string; name: string } | null)
-    .filter((b): b is { id: string; name: string } => b !== null);
+    .filter((b): b is { id: string; name: string } => b !== null && isSceneBranch(b.id));
 
   return (
     <main>

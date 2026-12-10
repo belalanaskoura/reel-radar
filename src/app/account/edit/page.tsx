@@ -46,7 +46,7 @@ export default async function SettingsPage({
       )
       .eq('id', user.id)
       .single(),
-    supabase.from('branches').select('id, name'),
+    supabase.from('branches').select('id, name').eq('chain', 'scene'),
   ]);
 
   const orderedBranches = sortBranchesForDisplay(branches ?? []);

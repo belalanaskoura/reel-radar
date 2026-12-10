@@ -7,11 +7,8 @@ import { updateWatchlistConfirmPreference } from '@/app/account/actions';
 export type WatchlistBookingClickAction = 'ask' | 'always_remove' | 'always_keep';
 
 // Shared "clicking a booking link probably means tickets are being
-// booked, offer to take it off the watchlist" logic -- used by both
-// WatchlistGrid's card button and VoxShowtimePicker's individual
-// per-showtime links (movies/[id], only when the movie is actually on
-// the user's watchlist there). Extracted here rather than duplicated in
-// both components once a second real caller showed up.
+// booked, offer to take it off the watchlist" logic, used by
+// WatchlistGrid's card button.
 export function useWatchlistBookingConfirm(
   movieId: string,
   initialAction: WatchlistBookingClickAction = 'ask',

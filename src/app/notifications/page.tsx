@@ -27,7 +27,7 @@ export default async function NotificationsPage({
 
   const [{ data: profile }, { data: branches }] = await Promise.all([
     supabase.from('profiles').select('subscribed_branch_ids').eq('id', user.id).single(),
-    supabase.from('branches').select('id, name'),
+    supabase.from('branches').select('id, name').eq('chain', 'scene'),
   ]);
 
   return (

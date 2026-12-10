@@ -27,13 +27,11 @@ export function CinemaMovieGrid({
   branchShortName,
   movies,
   dates,
-  chain,
 }: {
   branchId: string;
   branchShortName: string;
   movies: CinemaMovie[];
   dates: CinemaDate[];
-  chain: 'scene' | 'vox';
 }) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -94,7 +92,7 @@ export function CinemaMovieGrid({
 
   return (
     <div className="flex flex-col gap-6">
-      {chain === 'scene' && dates.length > 0 && (
+      {dates.length > 0 && (
         <div className="flex flex-col gap-3">
           <h2 className="font-display text-xl tracking-wide uppercase" style={{ color: 'var(--ink)' }}>
             Select date

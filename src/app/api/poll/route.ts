@@ -6,9 +6,7 @@ import { notifyBookablePush } from '@/lib/push';
 import { notifyBookableByEmail } from '@/lib/email';
 import type { BranchId as SceneBranchId } from '@/lib/scene/types';
 import { BRANCH_BASE_URLS } from '@/lib/scene/types';
-import { chainForBranch, VOX_ELCINEMA_THEATER_IDS, voxBranchShowtimesUrl, type VoxBranchId } from '@/lib/branches';
-import { fetchVoxShowtimes } from '@/lib/elcinema/vox-showtimes';
-import { sleep as elcinemaSleep, REQUEST_DELAY_MS as ELCINEMA_DELAY_MS } from '@/lib/elcinema/fetcher';
+import { isSceneBranch } from '@/lib/branches';
 import { logEvent } from '@/lib/analytics';
 import { logError } from '@/lib/logger';
 import { mapWithConcurrency } from '@/lib/concurrency';
@@ -20,7 +18,7 @@ import { radarRemoveToken } from '@/lib/radar-link';
 // uses for TMDB calls.
 const NOTIFY_CONCURRENCY = 10;
 
-// Pairs checked (one real Scene/elCinema request each) per call. Poll
+// Pairs checked (one real Scene request each) per call. Poll
 // grew past cron-job.org's 30s job timeout and admin's manual-trigger
 // maxDuration=60 alike once the watched catalog reached 54 pairs (real
 // runs logging duration_ms in the 60000-70000 range) -- both reported
@@ -29,20 +27,7 @@ const NOTIFY_CONCURRENCY = 10;
 // every watched pair automatically via a persisted per-chain cursor
 // (src/lib/scrape-cursor.ts), and admin's "Re-run" loops explicit offsets
 // itself instead (see actions.ts).
-//
-// Batched per chain, not as one flat interleaved list: a flat BATCH_SIZE
-// mixed cheap Scene bookability checks with expensive VOX ones unevenly
-// -- confirmed for real, a 15-pair batch that happened to land 9 VOX
-// pairs (each a full elCinema detail fetch, some hitting the fetcher's
-// per-request timeout, plus a 1s delay between each) took over 30s on
-// its own while a Scene-only batch of the same size finished in single
-// digits. Scene stays large since each check is cheap; VOX is kept to 2
-// so even a full-timeout worst case (2 x (REQUEST_TIMEOUT_MS + 1s delay))
-// stays comfortably under cron-job.org's 30s job ceiling.
-const BATCH_SIZE: Record<'scene' | 'vox', number> = {
-  scene: 15,
-  vox: 2,
-};
+const BATCH_SIZE = 15;
 
 // The centralized poll job: checks bookability for every (movie, branch)
 // pair that at least one user is watching, never per-user (per the
@@ -57,11 +42,18 @@ export async function POST(request: Request) {
   }
 
   const url = new URL(request.url);
+  // Scene is the only chain now. ?chain=scene is still accepted so the
+  // existing scheduler URLs keep working. ?chain=vox answers 410 rather
+  // than an empty success, so a leftover VOX job on the external
+  // scheduler shows up as failing and gets deleted.
   const chainParam = url.searchParams.get('chain');
-  if (chainParam && chainParam !== 'scene' && chainParam !== 'vox') {
+  if (chainParam === 'vox') {
+    return NextResponse.json({ error: 'VOX was removed; delete this scheduled job' }, { status: 410 });
+  }
+  if (chainParam && chainParam !== 'scene') {
     return NextResponse.json({ error: `Unknown chain: ${chainParam}` }, { status: 400 });
   }
-  const chainFilter = chainParam as 'scene' | 'vox' | null;
+  const chainFilter = chainParam as 'scene' | null;
 
   const offsetParam = url.searchParams.get('offset');
   const isAutoOffset = offsetParam === null;
@@ -111,17 +103,10 @@ export async function POST(request: Request) {
     .order('movie_id', { ascending: true })
     .order('branch_id', { ascending: true });
 
-  // Split by chain before paging: a flat index-based slice across both
-  // chains is what caused the offset=30 batch to land mostly-VOX pairs
-  // and blow the timeout (see BATCH_SIZE's comment). No ?chain= (an old
-  // caller, or the distinctMovieIds-empty short-circuit above) covers
-  // every pair in one list, matching the pre-split behavior.
-  const chainRows = (allSlugRows ?? []).filter((row) => {
-    if (!chainFilter) return true;
-    return chainForBranch(row.branch_id) === chainFilter;
-  });
-  const effectiveBatchSize = chainFilter ? BATCH_SIZE[chainFilter] : BATCH_SIZE.scene + BATCH_SIZE.vox;
-  const slugRows = chainRows.slice(offset, offset + effectiveBatchSize);
+  // Scene pairs only: any slug row left over from a non-Scene branch
+  // has no checker here, so it's skipped rather than paged over.
+  const chainRows = (allSlugRows ?? []).filter((row) => isSceneBranch(row.branch_id));
+  const slugRows = chainRows.slice(offset, offset + BATCH_SIZE);
 
   let checked = 0;
   let notified = 0;
@@ -131,8 +116,6 @@ export async function POST(request: Request) {
     const branch = row.branch_id;
 
     try {
-      const chain = chainForBranch(branch);
-
       // Read the previous state before writing the new one, so wasBookable
       // reflects last poll's result, not this one.
       const { data: existingCache } = await supabase
@@ -143,53 +126,25 @@ export async function POST(request: Request) {
         .maybeSingle();
       const wasBookable = existingCache?.bookable ?? false;
 
-      let bookable: boolean;
-      let bookingUrl: string;
+      const bookingUrl = `${BRANCH_BASE_URLS[branch as SceneBranchId]}/movie-details/${row.slug}.html`;
+      const bookability = await checkBookability(bookingUrl);
+      const bookable = resolveBookable(bookability, wasBookable);
 
-      if (chain === 'scene') {
-        const sceneBranch = branch as SceneBranchId;
-        const movieDetailsUrl = `${BRANCH_BASE_URLS[sceneBranch]}/movie-details/${row.slug}.html`;
-        const bookability = await checkBookability(movieDetailsUrl);
-        bookable = resolveBookable(bookability, wasBookable);
-        bookingUrl = movieDetailsUrl;
-
-        await supabase.from('showtimes_cache').upsert(
-          {
-            movie_id: row.movie_id,
-            branch_id: branch,
-            bookable,
-            last_checked_at: new Date().toISOString(),
-            raw_showtimes: bookability.availableDates,
-          },
-          { onConflict: 'movie_id,branch_id' },
-        );
-      } else {
-        // VOX has no cheap bookability-only check (every elCinema request
-        // returns full showtime detail) and no per-movie/per-showtime
-        // booking link -- every VOX branch just links to VOX's homepage.
-        // Only today is checked here (1 request); the fuller 5-day
-        // raw_showtimes list is scrape-vox's job, so this deliberately
-        // updates bookable/last_checked_at only and leaves raw_showtimes
-        // alone rather than overwriting it with a 1-day snapshot.
-        const theaterId = VOX_ELCINEMA_THEATER_IDS[branch as VoxBranchId];
-        const today = new Date().toISOString().slice(0, 10);
-        await elcinemaSleep(ELCINEMA_DELAY_MS);
-        const day = await fetchVoxShowtimes(theaterId, today);
-        const movie = day.movies.find((m) => String(m.elcinemaId) === row.slug);
-        bookable = !!movie && movie.formats.some((f) => f.showtimes.length > 0);
-        bookingUrl = voxBranchShowtimesUrl(branch as VoxBranchId);
-
-        await supabase
-          .from('showtimes_cache')
-          .update({ bookable, last_checked_at: new Date().toISOString() })
-          .eq('movie_id', row.movie_id)
-          .eq('branch_id', branch);
-      }
+      await supabase.from('showtimes_cache').upsert(
+        {
+          movie_id: row.movie_id,
+          branch_id: branch,
+          bookable,
+          last_checked_at: new Date().toISOString(),
+          raw_showtimes: bookability.availableDates,
+        },
+        { onConflict: 'movie_id,branch_id' },
+      );
 
       checked += 1;
 
       // Decided from notification_log, not from wasBookable alone.
-      // scrape-scene and scrape-vox also write showtimes_cache.bookable, and
+      // scrape-scene also writes showtimes_cache.bookable, and
       // scrape-scene runs a few minutes before this job. When a scraper
       // flipped a pair to bookable first, this run read wasBookable = true
       // and skipped the alert for good. The delist sweeps caused the mirror

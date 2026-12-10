@@ -5,7 +5,6 @@ import { createClient } from '@/lib/supabase/server';
 import { ArrowLeftIcon, MapPinIcon } from '@/components/icons';
 import { CinemaMovieGrid, type CinemaMovie, type CinemaDate } from '@/components/CinemaMovieGrid';
 import { parseSceneDate, filterFutureDates, formatSceneDateLabel } from '@/lib/scene/dates';
-import { voxBranchShowtimesUrl, type VoxBranchId, type VoxDayDetail } from '@/lib/branches';
 import { logPageView } from '@/lib/analytics';
 import { hidePosterlessMovies } from '@/lib/movie-visibility';
 
@@ -45,8 +44,9 @@ export default async function CinemaDetailPage({
   const [{ data: branch }, { data: slugRows }, { data: cacheRows }] = await Promise.all([
     supabase
       .from('branches')
-      .select('id, name, base_url, address, formats, chain, logo_url')
+      .select('id, name, base_url, address, formats, logo_url')
       .eq('id', id)
+      .eq('chain', 'scene')
       .maybeSingle(),
     // Same match_status filter /browse applies: 'ambiguous' rows have no
     // clean, confirmed title yet (Phase 5's manual-review queue) and
@@ -117,18 +117,10 @@ export default async function CinemaDetailPage({
   // showtime on: the union of every bookable movie's cached available
   // dates, deduplicated and sorted -- not a fixed "next 5 days" window,
   // since a branch's actual bookable range varies by what's playing.
-  // Scene-only: VOX's showtimes_cache.raw_showtimes holds real per-day
-  // showtime detail objects, not a plain date string[] (see
-  // src/lib/branches.ts's VoxDayDetail) -- CinemaMovieGrid's date-tab
-  // picker this feeds is already gated to chain === 'scene', so this
-  // stays empty for VOX branches rather than trying to parse VOX's shape
-  // as a Scene date.
   const allDates = new Set<string>();
-  if (branch.chain !== 'vox') {
-    for (const cache of cacheRows ?? []) {
-      if (cache.bookable && Array.isArray(cache.raw_showtimes)) {
-        for (const d of cache.raw_showtimes as string[]) allDates.add(d);
-      }
+  for (const cache of cacheRows ?? []) {
+    if (cache.bookable && Array.isArray(cache.raw_showtimes)) {
+      for (const d of cache.raw_showtimes as string[]) allDates.add(d);
     }
   }
   const sortedDates = filterFutureDates([...allDates]).sort(
@@ -139,22 +131,8 @@ export default async function CinemaDetailPage({
   const bookableCount = movies.filter((m) => m.bookable).length;
   const branchShortName = branch.id === 'cfc' ? 'CFC' : branch.name;
 
-  // Same derivation as /cinemas: Scene's formats come from branches.formats
-  // (scrape-formats), but that job never touches VOX, so VOX's tags are
-  // derived here from showtimes_cache.raw_showtimes instead (already
-  // populated by scrape-vox, no extra scraping needed).
-  let displayFormats: string[] = branch.formats ?? [];
-  if (branch.chain === 'vox') {
-    const voxFormats = new Set<string>();
-    for (const cache of cacheRows ?? []) {
-      if (!cache.bookable || !Array.isArray(cache.raw_showtimes)) continue;
-      const days = cache.raw_showtimes as unknown as VoxDayDetail[];
-      for (const day of days) {
-        for (const f of day.formats ?? []) voxFormats.add(f.format);
-      }
-    }
-    displayFormats = [...voxFormats].sort();
-  }
+  // Scene's format tags come from branches.formats (scrape-formats).
+  const displayFormats: string[] = branch.formats ?? [];
 
   return (
     <main className="relative overflow-x-hidden">
@@ -211,7 +189,6 @@ export default async function CinemaDetailPage({
           branchShortName={branchShortName}
           movies={movies}
           dates={dates}
-          chain={branch.chain === 'vox' ? 'vox' : 'scene'}
         />
 
         {branch.address && (
@@ -240,13 +217,13 @@ export default async function CinemaDetailPage({
         )}
 
         <a
-          href={branch.chain === 'vox' ? voxBranchShowtimesUrl(branch.id as VoxBranchId) : branch.base_url}
+          href={branch.base_url}
           target="_blank"
           rel="noopener noreferrer"
           className="mt-8 inline-block text-xs underline"
           style={{ color: 'var(--accent-dim)' }}
         >
-          View {branch.name} on {branch.chain === 'vox' ? "VOX Cinemas'" : "Scene Cinemas'"} site
+          View {branch.name} on Scene Cinemas&rsquo; site
         </a>
       </div>
     </main>

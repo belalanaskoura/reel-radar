@@ -15,7 +15,6 @@ import { applyTmdbMatch } from '@/lib/matching/match-to-tmdb';
 const JOB_ROUTES = {
   'scrape-scene': '/api/scrape-scene',
   'scrape-scene-delist': '/api/scrape-scene-delist',
-  'scrape-vox': '/api/scrape-vox',
   'scrape-rns': '/api/scrape-rns',
   poll: '/api/poll',
   'match-movies': '/api/match-movies',
@@ -48,13 +47,9 @@ const MAX_SCRAPE_SCENE_BATCHES = 20;
 // started taking 60-70s in one shot, well past both cron-job.org's 30s
 // job timeout and this layout's own maxDuration=60 -- both reported the
 // job as failed even though it always completed with pair_errors: 0.
-// Batched per chain, not as one flat list: a flat batch mixed cheap
-// Scene checks with expensive VOX ones unevenly, and a VOX-heavy slice
-// alone blew past 30s (confirmed for real -- see poll/route.ts's
-// BATCH_SIZE comment). Must match poll/route.ts's own BATCH_SIZE map.
-// Capped at 20 batches per chain for the same runaway-catalog reason as
-// scrape-scene above.
-const POLL_BATCH_SIZE: Record<'scene' | 'vox', number> = { scene: 15, vox: 2 };
+// Must match poll/route.ts's own BATCH_SIZE. Capped at 20 batches for
+// the same runaway-catalog reason as scrape-scene above.
+const POLL_BATCH_SIZE = 15;
 const MAX_POLL_BATCHES = 20;
 
 export async function triggerJob(
@@ -102,31 +97,28 @@ export async function triggerJob(
       body = mergeScrapeSceneBatches(batches);
     } else if (job === 'poll') {
       const batches: unknown[] = [];
-      for (const chain of ['scene', 'vox'] as const) {
-        const batchSize = POLL_BATCH_SIZE[chain];
-        for (let i = 0; i < MAX_POLL_BATCHES; i++) {
-          const url = new URL(JOB_ROUTES[job], siteUrl);
-          url.searchParams.set('chain', chain);
-          url.searchParams.set('offset', String(i * batchSize));
+      for (let i = 0; i < MAX_POLL_BATCHES; i++) {
+        const url = new URL(JOB_ROUTES[job], siteUrl);
+        url.searchParams.set('chain', 'scene');
+        url.searchParams.set('offset', String(i * POLL_BATCH_SIZE));
 
-          const res = await fetch(url, {
-            method: 'POST',
-            headers: { 'x-sync-secret': secret },
-          });
-          const batchBody = await res.json().catch(() => null);
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { 'x-sync-secret': secret },
+        });
+        const batchBody = await res.json().catch(() => null);
 
-          if (!res.ok) {
-            return {
-              ok: false,
-              message: (batchBody?.error as string) ?? `Request failed (${res.status})`,
-            };
-          }
-
-          batches.push(batchBody);
-
-          const coveredFullBatch = (batchBody as Record<string, unknown> | null)?.batchSize === batchSize;
-          if (!coveredFullBatch) break;
+        if (!res.ok) {
+          return {
+            ok: false,
+            message: (batchBody?.error as string) ?? `Request failed (${res.status})`,
+          };
         }
+
+        batches.push(batchBody);
+
+        const coveredFullBatch = (batchBody as Record<string, unknown> | null)?.batchSize === POLL_BATCH_SIZE;
+        if (!coveredFullBatch) break;
       }
       body = mergePollBatches(batches);
     } else {
@@ -326,7 +318,7 @@ function summarize(job: JobName, body: unknown): string {
       .map(([branch, stats]) => `${branch}: ${(stats as Record<string, unknown>).delisted ?? 0} delisted`)
       .join(' · ');
   }
-  // scrape-scene (one batch) / scrape-vox: { [branch]: { listed/movies, bookable, ... } }
+  // scrape-scene (one batch): { [branch]: { listed/movies, bookable, ... } }
   const entries = Object.entries(b);
   if (entries.length === 0) return 'Done.';
   return entries
